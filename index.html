@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Pulse Music Player</title>
+   <meta name="theme-color" content="#050505">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" id="my-manifest">
+
+<script>
+    // Membuat Manifest secara dinamis agar kamu tidak perlu file terpisah
+    const myDynamicManifest = {
+        "name": "Neon Pulse Player",
+        "short_name": "NeonPlayer",
+        "start_url": ".",
+        "display": "standalone",
+        "background_color": "#050505",
+        "theme_color": "#00f2ff",
+        "icons": [{
+            "src": "https://cdn-icons-png.flaticon.com/512/3844/3844724.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        }]
+    };
+    const stringManifest = JSON.stringify(myDynamicManifest);
+    const blob = new Blob([stringManifest], {type: 'application/json'});
+    const manifestURL = URL.createObjectURL(blob);
+    document.querySelector('#my-manifest').setAttribute('href', manifestURL);
+</script>
+    <style>
+        :root {
+            --bg: #050505;
+            --accent: #00f2ff;
+            --pink: #ec4899;
+            --purple: #a855f7;
+        }
+
+        body {
+            margin: 0; background: var(--bg); color: white;
+            font-family: 'Segoe UI', sans-serif;
+            display: flex; justify-content: center; align-items: center;
+            height: 100vh; overflow: hidden;
+        }
+
+        #particle-canvas { position: absolute; width: 100%; height: 100%; z-index: 0; }
+
+        .container {
+            width: 380px; padding: 25px; background: rgba(15, 15, 15, 0.9);
+            backdrop-filter: blur(20px); border-radius: 35px;
+            border: 1px solid rgba(255,255,255,0.08);
+            text-align: center; z-index: 10; position: relative;
+            box-shadow: 0 0 50px rgba(0,0,0,1);
+        }
+
+        .top-row { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 15px; opacity: 0.7; }
+        select { background: #111; color: var(--accent); border: 1px solid #333; border-radius: 4px; }
+
+        .disc-area {
+            width: 100px; height: 100px; margin: 0 auto;
+            border-radius: 50%; border: 2px solid #222;
+            background: radial-gradient(circle, #111, #000);
+            display: flex; justify-content: center; align-items: center;
+            animation: spin 10s linear infinite; animation-play-state: paused;
+            font-size: 30px; box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+        /* Canvas visualizer utama */
+        #wave-canvas { width: 100%; height: 120px; margin: 10px 0; cursor: pointer; }
+
+        .song-info h2 { margin: 5px 0 0; font-size: 1.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .lyrics-box { height: 30px; font-size: 12px; color: var(--accent); opacity: 0.8; font-style: italic; }
+
+        .progress-bar { height: 5px; background: rgba(255,255,255,0.05); border-radius: 10px; margin: 15px 0; cursor: pointer; }
+        .progress { height: 100%; background: linear-gradient(90deg, var(--purple), var(--accent)); width: 0%; border-radius: 10px; box-shadow: 0 0 10px var(--accent); }
+
+        .controls { display: flex; justify-content: center; align-items: center; gap: 15px; }
+        button { background: none; border: none; color: white; cursor: pointer; transition: 0.2s; }
+        .play-btn { font-size: 50px; color: white; }
+        .small-btn { font-size: 20px; opacity: 0.4; }
+        .small-btn.active { opacity: 1; color: var(--accent); text-shadow: 0 0 10px var(--accent); }
+
+        .playlist { margin-top: 15px; max-height: 70px; overflow-y: auto; text-align: left; font-size: 11px; border-top: 1px solid #222; padding-top: 10px; }
+        .playlist-item { padding: 5px; opacity: 0.5; cursor: pointer; }
+        .playlist-item.active { opacity: 1; color: var(--accent); font-weight: bold; }
+
+        #file-input { display: none; }
+        .upload-label { cursor: pointer; background: #222; padding: 5px 12px; border-radius: 15px; font-size: 11px; transition: 0.3s; }
+        .upload-label:hover { background: var(--accent); color: black; }
+    </style>
+</head>
+<body>
+
+<canvas id="particle-canvas"></canvas>
+
+<div class="container">
+    <div class="top-row">
+        <div>SPD: <select id="speed" onchange="changeSpeed()"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="1.5">1.5x</option><option value="2">2x</option></select></div>
+        <label class="upload-label" for="file-input">ADD MP3</label>
+        <div>TMR: <select id="timer" onchange="setTimer()"><option value="0">OFF</option><option value="5">5m</option><option value="15">15m</option><option value="30">30m</option></select></div>
+    </div>
+    
+    <input type="file" id="file-input" accept="audio/*" webkitdirectory directory multiple>
+
+    <div class="disc-area" id="disc">🎵</div>
+    
+    <canvas id="wave-canvas"></canvas>
+
+    <div class="song-info">
+        <h2 id="title">No Music Loaded</h2>
+        <div class="lyrics-box" id="lyrics">Ready to play</div>
+    </div>
+
+    <audio id="audio"></audio>
+
+    <div class="progress-bar" id="progress-container"><div class="progress" id="progress"></div></div>
+
+    <div class="controls">
+        <button id="shuffle-btn" class="small-btn" onclick="toggleShuffle()">🔀</button>
+        <button onclick="prevSong()" style="font-size: 25px;">⏮</button>
+        <button id="play-btn" class="play-btn" onclick="togglePlay()">▶️</button>
+        <button onclick="nextSong()" style="font-size: 25px;">⏭</button>
+        <button id="repeat-btn" class="small-btn" onclick="toggleRepeat()">🔁</button>
+    </div>
+
+    <div class="playlist" id="playlist"></div>
+</div>
+
+<script>
+    const audio = document.getElementById('audio');
+    const playBtn = document.getElementById('play-btn');
+    const waveCanvas = document.getElementById('wave-canvas');
+    const waveCtx = waveCanvas.getContext('2d');
+    
+    let songs = [];
+    let currentIndex = 0;
+    let isShuffle = false;
+    let isRepeat = false;
+    let audioCtx, analyser, source, dataArray;
+
+    // --- PARTICLE BACKGROUND ---
+    const pCanvas = document.getElementById('particle-canvas');
+    const pCtx = pCanvas.getContext('2d');
+    let particles = [];
+    function initParticles() {
+        pCanvas.width = window.innerWidth; pCanvas.height = window.innerHeight;
+        for(let i=0; i<40; i++) particles.push({ x: Math.random()*pCanvas.width, y: Math.random()*pCanvas.height, v: Math.random()*0.5+0.1, r: Math.random()*1 });
+    }
+    function animateParticles() {
+        pCtx.clearRect(0,0,pCanvas.width,pCanvas.height);
+        pCtx.fillStyle = "rgba(255, 255, 255, 0.1)";
+        particles.forEach(p => {
+            pCtx.beginPath(); pCtx.arc(p.x, p.y, p.r, 0, Math.PI*2); pCtx.fill();
+            p.y -= p.v; if(p.y < 0) p.y = pCanvas.height;
+        });
+        requestAnimationFrame(animateParticles);
+    }
+
+    // --- ADVANCED VISUALIZER (Kombinasi Gambar 1 & 2) ---
+    function initWave() {
+        if(audioCtx) return;
+        audioCtx = new(window.AudioContext || window.webkitAudioContext)();
+        analyser = audioCtx.createAnalyser();
+        source = audioCtx.createMediaElementSource(audio);
+        source.connect(analyser); analyser.connect(audioCtx.destination);
+        analyser.fftSize = 256; 
+        dataArray = new Uint8Array(analyser.frequencyBinCount);
+        draw();
+    }
+
+    function draw() {
+        requestAnimationFrame(draw);
+        waveCanvas.width = waveCanvas.offsetWidth;
+        waveCanvas.height = waveCanvas.offsetHeight;
+        analyser.getByteFrequencyData(dataArray);
+        waveCtx.clearRect(0, 0, waveCanvas.width, waveCanvas.height);
+
+        const centerX = waveCanvas.width / 2;
+        const centerY = waveCanvas.height / 2;
+        const barWidth = 3;
+        const gap = 2;
+
+        for (let i = 0; i < dataArray.length; i++) {
+            let barHeight = (dataArray[i] / 255) * (waveCanvas.height / 1.2);
+            
+            // Gradasi warna sesuai gambar
+            let hue = 180 + (i * 2); // Cyan ke Purple
+            let color = `hsla(${hue}, 80%, 60%, `;
+
+            // 1. Efek Smoke/Glow (Layer Belakang)
+            waveCtx.shadowBlur = 15;
+            waveCtx.shadowColor = `hsla(${hue}, 80%, 50%, 0.5)`;
+            waveCtx.fillStyle = color + `0.1)`; 
+            waveCtx.fillRect(centerX + (i * (barWidth + gap)), centerY - barHeight/2, barWidth, barHeight);
+            waveCtx.fillRect(centerX - (i * (barWidth + gap)), centerY - barHeight/2, barWidth, barHeight);
+
+            // 2. Efek Garis Tajam (Layer Depan seperti Gambar 2)
+            waveCtx.shadowBlur = 0;
+            waveCtx.fillStyle = color + `0.8)`;
+            const slimBar = 1.5;
+            waveCtx.fillRect(centerX + (i * (barWidth + gap)), centerY - barHeight/2, slimBar, barHeight);
+            waveCtx.fillRect(centerX - (i * (barWidth + gap)), centerY - barHeight/2, slimBar, barHeight);
+        }
+    }
+
+    // --- PLAYER LOGIC ---
+    document.getElementById('file-input').onchange = (e) => {
+    for(let file of e.target.files) {
+        songs.push({ name: file.name.replace('.mp3',''), url: URL.createObjectURL(file) });
+    }
+    if(songs.length > 0) {
+        loadSong(0);
+        togglePlay(); // Otomatis putar setelah folder dipilih
+    }
+    renderPlaylist();
+};
+
+    function loadSong(i) {
+        currentIndex = i; audio.src = songs[i].url;
+        document.getElementById('title').innerText = songs[i].name;
+        renderPlaylist();
+    }
+
+    function togglePlay() {
+        if(!songs.length) return;
+        initWave();
+        if(audio.paused) { audio.play(); playBtn.innerText='⏸'; document.getElementById('disc').style.animationPlayState='running'; }
+        else { audio.pause(); playBtn.innerText='▶️'; document.getElementById('disc').style.animationPlayState='paused'; }
+    }
+
+    function toggleShuffle() { isShuffle = !isShuffle; document.getElementById('shuffle-btn').classList.toggle('active'); }
+    function toggleRepeat() { isRepeat = !isRepeat; document.getElementById('repeat-btn').classList.toggle('active'); }
+
+    function nextSong() {
+        if(isRepeat) loadSong(currentIndex);
+        else if(isShuffle) currentIndex = Math.floor(Math.random() * songs.length);
+        else currentIndex = (currentIndex + 1) % songs.length;
+        loadSong(currentIndex); audio.play(); playBtn.innerText='⏸';
+    }
+
+    function prevSong() { currentIndex = (currentIndex - 1 + songs.length) % songs.length; loadSong(currentIndex); audio.play(); }
+
+    function changeSpeed() { audio.playbackRate = document.getElementById('speed').value; }
+    function setTimer() {
+        let m = document.getElementById('timer').value;
+        if(m > 0) {
+            document.getElementById('lyrics').innerText = `Sleep timer set: ${m}m`;
+            setTimeout(() => { audio.pause(); playBtn.innerText='▶️'; }, m * 60000);
+        }
+    }
+
+    audio.ontimeupdate = () => { document.getElementById('progress').style.width = (audio.currentTime/audio.duration)*100 + '%'; };
+    document.getElementById('progress-container').onclick = (e) => audio.currentTime = (e.offsetX / e.target.clientWidth) * audio.duration;
+    audio.onended = nextSong;
+
+    function renderPlaylist() {
+        const pList = document.getElementById('playlist'); pList.innerHTML = '';
+        songs.forEach((s, i) => {
+            const div = document.createElement('div');
+            div.className = `playlist-item ${i===currentIndex?'active':''}`;
+            div.innerText = (i+1) + ". " + s.name;
+            div.onclick = () => { loadSong(i); togglePlay(); };
+            pList.appendChild(div);
+        });
+    }
+
+    initParticles(); animateParticles();
+</script>
+</body>
+</html>
